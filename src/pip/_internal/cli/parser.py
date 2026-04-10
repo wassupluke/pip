@@ -13,6 +13,8 @@ from collections.abc import Generator
 from contextlib import suppress
 from typing import Any, NoReturn
 
+from rich.text import Text
+
 from pip._vendor.rich.markup import escape
 from pip._vendor.rich.theme import Theme
 
@@ -46,22 +48,26 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
         super().__init__(*args, **kwargs)
 
     def format_option_strings(self, option: optparse.Option) -> str:
-        """Return a comma-separated list of option strings and metavars."""
-        opts = []
+        """Return a comma-separated list of option strings and metavars.
+
+        Use Text() for safe, balanced rich markup (prevents MarkupError with stray [/]).
+        """
+        t = Text()
 
         if option._short_opts:
-            opts.append(f"[optparse.shortargs]{option._short_opts[0]}[/]")
+            t.append(option._short_opts[0], style="optparse.shortargs")
         if option._long_opts:
-            opts.append(f"[optparse.longargs]{option._long_opts[0]}[/]")
-        if len(opts) > 1:
-            opts.insert(1, ", ")
+            if t.plain:
+                t.append(", ")
+            t.append(option._long_opts[0], style="optparse.longargs")
 
         if option.takes_value():
             assert option.dest is not None
             metavar = option.metavar or option.dest.lower()
-            opts.append(f" [optparse.metavar]<{escape(metavar.lower())}>[/]")
+            t.append(" ")
+            t.append(f"<{escape(metavar.lower())}>", style="optparse.metavar")
 
-        return "".join(opts)
+        return t.markup
 
     def format_option(self, option: optparse.Option) -> str:
         """Overridden method with Rich support."""
@@ -96,7 +102,8 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
     def format_heading(self, heading: str) -> str:
         if heading == "Options":
             return ""
-        return "[optparse.groups]" + escape(heading) + ":[/]\n"
+        t = Text(heading + ":", style="optparse.groups")
+        return t.markup
 
     def format_usage(self, usage: str) -> str:
         """
@@ -104,8 +111,11 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
         if there is no description.
         """
         contents = self.indent_lines(textwrap.dedent(usage), "  ")
-        msg = f"\n[optparse.groups]Usage:[/] {escape(contents)}\n"
-        return msg
+        t = Text.assemble(
+            ("\nUsage:", "optparse.groups"),
+            (f" {escape(contents)}\n", None)
+        )
+        return t.markup
 
     def format_description(self, description: str | None) -> str:
         # leave full control over description to us
@@ -137,7 +147,7 @@ class PrettyHelpFormatter(optparse.IndentedHelpFormatter):
         """Overridden HelpFormatter.expand_default() which colorizes flags."""
         help = escape(super().expand_default(option))
         for regex, style in self.highlights.items():
-            help = re.sub(regex, rf"[optparse.{style}] \1[/]", help)
+            help = re.sub(regex, rf"[optparse.{style}] \1[/]", help)  # keep for now or replace fully
         return help
 
     def indent_lines(self, text: str, indent: str) -> str:
